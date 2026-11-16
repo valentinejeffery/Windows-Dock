@@ -1,7 +1,4 @@
-bin/
-obj/
-publish/
+target/
+Cargo.lock
 .vs/
 *.user
-*.suo
-*.DotSettings.user
