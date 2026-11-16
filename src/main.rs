@@ -10,7 +10,9 @@ use std::mem::{size_of, zeroed};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 
-use config::{build_pinned_app_from_path, DockConfig};
+use config::{
+    build_pinned_app_from_path, is_start_with_windows_enabled, set_start_with_windows, DockConfig,
+};
 use icon::{IconBitmap, IconCache};
 use render::RenderSurface;
 use win32::*;
@@ -1096,6 +1098,18 @@ impl DockState {
                 to_wide("Hide Native Windows 10 Taskbar").as_ptr(),
             );
 
+            let startup_flags = if is_start_with_windows_enabled() {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING
+            };
+            AppendMenuW(
+                menu,
+                startup_flags,
+                26,
+                to_wide("Start with Windows").as_ptr(),
+            );
+
             // Magnification Submenu
             let mag_menu = CreatePopupMenu();
             let m0 = if !self.config.enable_magnification { MF_CHECKED } else { 0 };
@@ -1186,6 +1200,10 @@ impl DockState {
                 self.rebuild_items();
             }
             25 => shell_open("taskmgr.exe"),
+            26 => {
+                let currently_enabled = is_start_with_windows_enabled();
+                set_start_with_windows(!currently_enabled);
+            }
             30 => {
                 self.config.enable_magnification = false;
                 self.config.save();

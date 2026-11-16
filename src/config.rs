@@ -408,3 +408,74 @@ fn extract_exe_from_lnk_bytes(lnk_path: &Path) -> Option<String> {
 
     best_exe
 }
+
+const RUN_REG_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_VALUE_NAME: &str = "WinDock";
+
+pub fn is_start_with_windows_enabled() -> bool {
+    unsafe {
+        let subkey = win32::to_wide(RUN_REG_SUBKEY);
+        let val_name = win32::to_wide(RUN_VALUE_NAME);
+        let mut hkey: win32::HKEY = 0;
+        if win32::RegOpenKeyExW(
+            win32::HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            win32::KEY_READ,
+            &mut hkey,
+        ) != 0
+        {
+            return false;
+        }
+        let mut data_len: u32 = 0;
+        let status = win32::RegQueryValueExW(
+            hkey,
+            val_name.as_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut data_len,
+        );
+        win32::RegCloseKey(hkey);
+        status == 0 && data_len > 2
+    }
+}
+
+pub fn set_start_with_windows(enabled: bool) {
+    unsafe {
+        let subkey = win32::to_wide(RUN_REG_SUBKEY);
+        let val_name = win32::to_wide(RUN_VALUE_NAME);
+        let mut hkey: win32::HKEY = 0;
+        if win32::RegOpenKeyExW(
+            win32::HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            win32::KEY_SET_VALUE,
+            &mut hkey,
+        ) != 0
+        {
+            return;
+        }
+
+        if enabled {
+            if let Ok(exe_path) = env::current_exe() {
+                let quoted = format!("\"{}\"", exe_path.to_string_lossy());
+                let wide = win32::to_wide(&quoted);
+                let byte_len = (wide.len() * 2) as u32;
+                let _ = win32::RegSetValueExW(
+                    hkey,
+                    val_name.as_ptr(),
+                    0,
+                    win32::REG_SZ,
+                    wide.as_ptr() as *const u8,
+                    byte_len,
+                );
+            }
+        } else {
+            let _ = win32::RegDeleteValueW(hkey, val_name.as_ptr());
+        }
+
+        win32::RegCloseKey(hkey);
+    }
+}
+

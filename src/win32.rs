@@ -632,6 +632,41 @@ extern "system" {
     pub fn GetOpenFileNameW(lpofn: *mut OPENFILENAMEW) -> BOOL;
 }
 
+pub type HKEY = isize;
+pub const HKEY_CURRENT_USER: HKEY = 0x80000001u32 as isize as HKEY;
+pub const KEY_READ: DWORD = 0x20019;
+pub const KEY_SET_VALUE: DWORD = 0x0002;
+pub const REG_SZ: DWORD = 1;
+
+#[link(name = "advapi32")]
+extern "system" {
+    pub fn RegOpenKeyExW(
+        hKey: HKEY,
+        lpSubKey: *const u16,
+        ulOptions: DWORD,
+        samDesired: DWORD,
+        phkResult: *mut HKEY,
+    ) -> LONG;
+    pub fn RegQueryValueExW(
+        hKey: HKEY,
+        lpValueName: *const u16,
+        lpReserved: *mut DWORD,
+        lpType: *mut DWORD,
+        lpData: *mut BYTE,
+        lpcbData: *mut DWORD,
+    ) -> LONG;
+    pub fn RegSetValueExW(
+        hKey: HKEY,
+        lpValueName: *const u16,
+        Reserved: DWORD,
+        dwType: DWORD,
+        lpData: *const BYTE,
+        cbData: DWORD,
+    ) -> LONG;
+    pub fn RegDeleteValueW(hKey: HKEY, lpValueName: *const u16) -> LONG;
+    pub fn RegCloseKey(hKey: HKEY) -> LONG;
+}
+
 #[link(name = "kernel32")]
 extern "system" {
     pub fn GetModuleHandleW(lpModuleName: *const u16) -> HINSTANCE;
