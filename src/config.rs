@@ -25,7 +25,7 @@ pub struct DockConfig {
 impl DockConfig {
     pub fn config_file_path() -> PathBuf {
         let appdata = env::var("APPDATA").unwrap_or_else(|_| ".".to_string());
-        Path::new(&appdata).join("WinDock").join("windock_v2.cfg")
+        Path::new(&appdata).join("WinDock").join("windock_v3.cfg")
     }
 
     pub fn load() -> Self {
@@ -67,8 +67,8 @@ impl DockConfig {
         let mut cfg = Self {
             pinned_apps: Vec::new(),
             auto_hide: false,
-            reserve_appbar_space: true,
-            hide_windows_taskbar: false,
+            reserve_appbar_space: false,
+            hide_windows_taskbar: true,
             enable_magnification: true,
             magnification_scale: 1.60,
             base_icon_size: 48.0,
@@ -126,8 +126,8 @@ impl DockConfig {
         let mut cfg = Self {
             pinned_apps: Vec::new(),
             auto_hide: false,
-            reserve_appbar_space: true,
-            hide_windows_taskbar: false,
+            reserve_appbar_space: false,
+            hide_windows_taskbar: true,
             enable_magnification: true,
             magnification_scale: 1.60,
             base_icon_size: 48.0,

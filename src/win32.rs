@@ -147,8 +147,18 @@ pub const ABM_NEW: DWORD = 0x00000000;
 pub const ABM_REMOVE: DWORD = 0x00000001;
 pub const ABM_QUERYPOS: DWORD = 0x00000002;
 pub const ABM_SETPOS: DWORD = 0x00000003;
+pub const ABM_GETSTATE: DWORD = 0x00000004;
+pub const ABM_SETSTATE: DWORD = 0x0000000A;
 pub const ABN_POSCHANGED: WPARAM = 0x00000001;
 pub const ABE_BOTTOM: UINT = 3;
+pub const ABS_AUTOHIDE: LPARAM = 0x00000001;
+pub const ABS_ALWAYSONTOP: LPARAM = 0x00000002;
+
+// SystemParametersInfo Constants
+pub const SPI_SETWORKAREA: UINT = 0x002F;
+pub const SPI_GETWORKAREA: UINT = 0x0030;
+pub const SPIF_UPDATEINIFILE: UINT = 0x0001;
+pub const SPIF_SENDCHANGE: UINT = 0x0002;
 
 // Menu Constants
 pub const MF_STRING: UINT = 0x00000000;
@@ -518,6 +528,12 @@ extern "system" {
     pub fn DestroyMenu(hMenu: HMENU) -> BOOL;
     pub fn SendInput(cInputs: UINT, pInputs: *const INPUT, cbSize: i32) -> UINT;
     pub fn GetDpiForWindow(hwnd: HWND) -> UINT;
+    pub fn SystemParametersInfoW(
+        uiAction: UINT,
+        uiParam: UINT,
+        pvParam: *mut c_void,
+        fWinIni: UINT,
+    ) -> BOOL;
 }
 
 #[link(name = "gdi32")]

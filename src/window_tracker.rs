@@ -315,6 +315,14 @@ pub fn set_taskbar_visibility(visible: bool) {
         let primary_cls = to_wide("Shell_TrayWnd");
         let primary = FindWindowW(primary_cls.as_ptr(), std::ptr::null());
         if primary != 0 {
+            // Release or restore the native Windows 10 taskbar's 40px work-area reservation
+            let mut abd = APPBARDATA {
+                cbSize: size_of::<APPBARDATA>() as u32,
+                hWnd: primary,
+                lParam: if visible { ABS_ALWAYSONTOP } else { ABS_AUTOHIDE },
+                ..Default::default()
+            };
+            SHAppBarMessage(ABM_SETSTATE, &mut abd);
             ShowWindow(primary, cmd);
         }
 
@@ -330,8 +338,40 @@ pub fn set_taskbar_visibility(visible: bool) {
     }
 }
 
+pub fn set_desktop_work_area(bottom_y: i32) {
+    unsafe {
+        let screen_w = GetSystemMetrics(SM_CXSCREEN);
+        let screen_h = GetSystemMetrics(SM_CYSCREEN);
+        let mut rc = RECT {
+            left: 0,
+            top: 0,
+            right: screen_w,
+            bottom: bottom_y.clamp(screen_h / 2, screen_h),
+        };
+        SystemParametersInfoW(
+            SPI_SETWORKAREA,
+            0,
+            &mut rc as *mut RECT as *mut c_void,
+            SPIF_SENDCHANGE,
+        );
+    }
+}
+
 pub fn restore_taskbar() {
     set_taskbar_visibility(true);
+    unsafe {
+        let screen_h = GetSystemMetrics(SM_CYSCREEN);
+        let primary_cls = to_wide("Shell_TrayWnd");
+        let primary = FindWindowW(primary_cls.as_ptr(), std::ptr::null());
+        let mut tray_h = 40;
+        if primary != 0 {
+            let mut rc = RECT::default();
+            if GetWindowRect(primary, &mut rc) != 0 && (rc.bottom - rc.top) > 0 && (rc.bottom - rc.top) < 120 {
+                tray_h = rc.bottom - rc.top;
+            }
+        }
+        set_desktop_work_area(screen_h - tray_h);
+    }
 }
 
 /// Opens the native Windows 10 Start Menu reliably.

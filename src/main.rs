@@ -167,11 +167,21 @@ impl DockState {
     fn apply_system_integration(&mut self) {
         set_taskbar_visibility(!self.config.hide_windows_taskbar);
 
+        let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+        let dock_total_h = ((self.config.base_icon_size + 22.0) * self.dpi_scale).round() as i32;
+
         if self.config.reserve_appbar_space && !self.config.auto_hide {
-            let reserved_px = ((self.config.base_icon_size + 26.0) * self.dpi_scale).round() as i32;
-            self.register_or_update_appbar(reserved_px);
+            self.register_or_update_appbar(dock_total_h);
+            // Explicitly set desktop work area flush with the exact top edge of the dock (0px gap)
+            set_desktop_work_area(screen_h - dock_total_h);
         } else {
             self.unregister_appbar();
+            if self.config.hide_windows_taskbar {
+                // Expand desktop work area to 100% full screen
+                set_desktop_work_area(screen_h);
+            } else {
+                set_desktop_work_area(screen_h - 40);
+            }
         }
 
         if !self.config.auto_hide {
@@ -206,7 +216,9 @@ impl DockState {
             abd.rc.top = screen_h - reserved_height_px;
 
             SHAppBarMessage(ABM_QUERYPOS, &mut abd);
-            abd.rc.top = abd.rc.bottom - reserved_height_px;
+            // Force exact bottom edge so Windows never stacks our AppBar on top of Shell_TrayWnd's 40px rect!
+            abd.rc.bottom = screen_h;
+            abd.rc.top = screen_h - reserved_height_px;
             SHAppBarMessage(ABM_SETPOS, &mut abd);
         }
     }
@@ -573,7 +585,7 @@ impl DockState {
         let clock_w = 88.0 * s;
         let pill_pad_x = 16.0 * s;
         let pill_h = base_px + 20.0 * s;
-        let bottom_margin = 10.0 * s;
+        let bottom_margin = 2.0 * s;
 
         // Calculate total dock width (both rest and magnified)
         let mut total_icons_w = 0.0f32;
