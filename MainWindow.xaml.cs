@@ -262,10 +262,8 @@ public partial class MainWindow : Window
                 iconSource: icon,
                 isStartButton: false,
                 isPinned: true,
-                pinnedRef: pinned)
-            {
-                Arguments = pinned.Arguments
-            };
+                pinnedRef: pinned);
+            entry.Arguments = pinned.Arguments;
 
             _dockItems.Add(entry);
             DockIconsPanel.Children.Add(entry.Container);
