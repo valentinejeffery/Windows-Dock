@@ -18,10 +18,12 @@ public class WindowTrackerService
 {
     private readonly int _currentProcessId = Environment.ProcessId;
     private readonly Dictionary<string, int> _cycleIndexByKey = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<uint, string> _exePathByPid = new();
 
     public List<RunningWindowInfo> GetOpenApplicationWindows(IntPtr dockHwnd)
     {
         var windows = new List<RunningWindowInfo>();
+        var activePids = new HashSet<uint>();
         IntPtr foregroundHwnd = Win32.GetForegroundWindow();
 
         Win32.EnumWindows((hWnd, lParam) =>
@@ -50,7 +52,12 @@ public class WindowTrackerService
             if (pid == 0 || pid == (uint)_currentProcessId)
                 return true;
 
-            string exePath = Win32.GetProcessExecutablePath(pid) ?? string.Empty;
+            activePids.Add(pid);
+            if (!_exePathByPid.TryGetValue(pid, out string? exePath))
+            {
+                exePath = Win32.GetProcessExecutablePath(pid) ?? string.Empty;
+                _exePathByPid[pid] = exePath;
+            }
 
             windows.Add(new RunningWindowInfo
             {
@@ -64,6 +71,16 @@ public class WindowTrackerService
 
             return true;
         }, IntPtr.Zero);
+
+        // Prune exited PIDs from cache
+        if (_exePathByPid.Count > 128)
+        {
+            var stalePids = _exePathByPid.Keys.Where(p => !activePids.Contains(p)).ToList();
+            foreach (uint stale in stalePids)
+            {
+                _exePathByPid.Remove(stale);
+            }
+        }
 
         return windows;
     }

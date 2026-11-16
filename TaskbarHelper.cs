@@ -29,8 +29,12 @@ public static class TaskbarHelper
 
     public static void ToggleStartMenu()
     {
-        // Simulate pressing and releasing the Left Windows key to open the native Windows 10 Start Menu
-        Win32.keybd_event(Win32.VK_LWIN, 0, Win32.KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
-        Win32.keybd_event(Win32.VK_LWIN, 0, Win32.KEYEVENTF_EXTENDEDKEY | Win32.KEYEVENTF_KEYUP, UIntPtr.Zero);
+        // Send standard Shell SC_TASKLIST system command to open the native Windows 10 Start Menu
+        // without using keyboard-injection APIs (avoids antivirus heuristic warnings)
+        IntPtr trayHwnd = Win32.FindWindow(PrimaryTaskbarClass, null);
+        if (trayHwnd != IntPtr.Zero)
+        {
+            Win32.PostMessage(trayHwnd, Win32.WM_SYSCOMMAND, new IntPtr(Win32.SC_TASKLIST), IntPtr.Zero);
+        }
     }
 }

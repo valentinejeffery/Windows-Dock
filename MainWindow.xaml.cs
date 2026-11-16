@@ -349,8 +349,7 @@ public partial class MainWindow : Window
                 EnsureRunningSeparatorPresent();
                 var firstWin = kvp.Value[0];
                 string friendlyName = WindowTrackerService.GetFriendlyAppName(firstWin.ExePath, firstWin.Title);
-                var icon = IconExtractor.GetIconForWindow(firstWin.Handle)
-                           ?? IconExtractor.GetIconForFile(firstWin.ExePath, firstWin.Handle);
+                var icon = IconExtractor.GetIconForFile(firstWin.ExePath, firstWin.Handle);
 
                 var newEntry = CreateDockItemVisual(
                     key: kvp.Key,
@@ -799,73 +798,79 @@ public partial class MainWindow : Window
                 item.TargetScale = 1.0;
             }
 
-            // Smooth 60fps interpolation
-            item.CurrentScale += (item.TargetScale - item.CurrentScale) * 0.28;
-            if (Math.Abs(item.CurrentScale - item.TargetScale) < 0.002)
-            {
-                item.CurrentScale = item.TargetScale;
-            }
-
-            double scaledSize = baseSize * item.CurrentScale;
-            item.IconImage.Width = scaledSize;
-            item.IconImage.Height = scaledSize;
-
-            // Launch bounce animation
-            if (item.BouncePhase >= 0.0)
-            {
-                item.BouncePhase += 0.11;
-                if (item.BouncePhase >= Math.PI * 2.0)
+                double prevScale = item.CurrentScale;
+                item.CurrentScale += (item.TargetScale - item.CurrentScale) * 0.28;
+                if (Math.Abs(item.CurrentScale - item.TargetScale) < 0.002)
                 {
-                    item.BouncePhase = -1.0;
-                    item.BounceTransform.Y = 0.0;
+                    item.CurrentScale = item.TargetScale;
                 }
-                else
+
+                if (Math.Abs(item.CurrentScale - prevScale) > 0.0005)
                 {
-                    item.BounceTransform.Y = -Math.Abs(Math.Sin(item.BouncePhase)) * 18.0;
+                    double scaledSize = baseSize * item.CurrentScale;
+                    item.IconImage.Width = scaledSize;
+                    item.IconImage.Height = scaledSize;
+                }
+
+                // Launch bounce animation
+                if (item.BouncePhase >= 0.0)
+                {
+                    item.BouncePhase += 0.11;
+                    if (item.BouncePhase >= Math.PI * 2.0)
+                    {
+                        item.BouncePhase = -1.0;
+                        item.BounceTransform.Y = 0.0;
+                    }
+                    else
+                    {
+                        item.BounceTransform.Y = -Math.Abs(Math.Sin(item.BouncePhase)) * 18.0;
+                    }
                 }
             }
+
+            // 2. Auto-hide cursor edge detection and smooth vertical slide
+            UpdateAutoHideState();
         }
 
-        // 2. Auto-hide cursor edge detection and smooth vertical slide
-        UpdateAutoHideState();
-    }
-
-    private void UpdateAutoHideState()
-    {
-        if (!_config.AutoHide)
+        private void UpdateAutoHideState()
         {
-            _targetSlideY = 0;
-        }
-        else if (Win32.GetCursorPos(out var pt))
-        {
-            var dpi = VisualTreeHelper.GetDpi(this);
-            double cursorX = pt.X / dpi.DpiScaleX;
-            double cursorY = pt.Y / dpi.DpiScaleY;
-
-            double screenHeight = SystemParameters.PrimaryScreenHeight;
-            bool nearBottomEdge = cursorY >= screenHeight - 6;
-            bool overDock = DockGlassBorder.IsMouseOver;
-
-            if (nearBottomEdge || overDock)
+            if (!_config.AutoHide)
             {
-                _isAutoHidden = false;
+                _targetSlideY = 0;
             }
-            else if (cursorY < screenHeight - (DockGlassBorder.ActualHeight + 28))
+            else if (Win32.GetCursorPos(out var pt))
             {
-                _isAutoHidden = true;
+                var dpi = VisualTreeHelper.GetDpi(this);
+                double cursorY = pt.Y / dpi.DpiScaleY;
+
+                double screenHeight = SystemParameters.PrimaryScreenHeight;
+                bool nearBottomEdge = cursorY >= screenHeight - 6;
+                bool overDock = DockGlassBorder.IsMouseOver;
+
+                if (nearBottomEdge || overDock)
+                {
+                    _isAutoHidden = false;
+                }
+                else if (cursorY < screenHeight - (DockGlassBorder.ActualHeight + 28))
+                {
+                    _isAutoHidden = true;
+                }
+
+                _targetSlideY = _isAutoHidden ? (DockGlassBorder.ActualHeight + 20) : 0;
             }
 
-            _targetSlideY = _isAutoHidden ? (DockGlassBorder.ActualHeight + 20) : 0;
-        }
+            double prevSlideY = _currentSlideY;
+            _currentSlideY += (_targetSlideY - _currentSlideY) * 0.22;
+            if (Math.Abs(_currentSlideY - _targetSlideY) < 0.2)
+            {
+                _currentSlideY = _targetSlideY;
+            }
 
-        _currentSlideY += (_targetSlideY - _currentSlideY) * 0.22;
-        if (Math.Abs(_currentSlideY - _targetSlideY) < 0.2)
-        {
-            _currentSlideY = _targetSlideY;
+            if (Math.Abs(_currentSlideY - prevSlideY) > 0.05)
+            {
+                DockSlideTransform.Y = _currentSlideY;
+            }
         }
-
-        DockSlideTransform.Y = _currentSlideY;
-    }
 
     private void UpdateClock()
     {

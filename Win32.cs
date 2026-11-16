@@ -30,6 +30,7 @@ internal static class Win32
     public const uint WM_SYSCOMMAND = 0x0112;
     public const int SC_MINIMIZE = 0xF020;
     public const int SC_RESTORE = 0xF120;
+    public const int SC_TASKLIST = 0xF130;
 
     // Icon Constants
     public const int ICON_SMALL = 0;
@@ -63,11 +64,6 @@ internal static class Win32
     public const int ABE_TOP = 1;
     public const int ABE_RIGHT = 2;
     public const int ABE_BOTTOM = 3;
-
-    // Keyboard Input for Start Menu
-    public const byte VK_LWIN = 0x5B;
-    public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
-    public const uint KEYEVENTF_KEYUP = 0x0002;
 
     // Process Access Flags
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
@@ -216,9 +212,6 @@ internal static class Win32
 
     [DllImport("user32.dll")]
     public static extern bool GetCursorPos(out POINT lpPoint);
-
-    [DllImport("user32.dll")]
-    public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
