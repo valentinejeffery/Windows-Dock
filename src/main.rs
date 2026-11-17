@@ -61,6 +61,11 @@ struct DockState {
     tracker: WindowTracker,
     surface: Option<RenderSurface>,
     items: Vec<DockItem>,
+    // Battery bounds for click hit-testing
+    battery_x0: f32,
+    battery_y0: f32,
+    battery_x1: f32,
+    battery_y1: f32,
     // Clock bounds for click hit-testing
     clock_x0: f32,
     clock_y0: f32,
@@ -79,6 +84,7 @@ struct DockState {
     is_auto_hidden: bool,
     last_window_sig: String,
     last_minute: u16,
+    last_battery_sig: u16,
     needs_redraw: bool,
     // AppBar state
     appbar_registered: bool,
@@ -111,6 +117,10 @@ impl DockState {
             tracker,
             surface: None,
             items: Vec::new(),
+            battery_x0: 0.0,
+            battery_y0: 0.0,
+            battery_x1: 0.0,
+            battery_y1: 0.0,
             clock_x0: 0.0,
             clock_y0: 0.0,
             clock_x1: 0.0,
@@ -126,6 +136,7 @@ impl DockState {
             is_auto_hidden: false,
             last_window_sig: String::new(),
             last_minute: 99,
+            last_battery_sig: 0xFFFF,
             needs_redraw: true,
             appbar_registered: false,
             appbar_msg_id,
@@ -307,9 +318,6 @@ impl DockState {
     }
 
     fn poll_running_windows(&mut self, force: bool) {
-        if self.config.hide_windows_taskbar {
-            enforce_taskbar_hidden();
-        }
         let open_wins = self.tracker.poll_windows(self.hwnd);
 
         let mut sig = String::with_capacity(open_wins.len() * 24);
@@ -564,11 +572,18 @@ impl DockState {
                 self.needs_redraw = true;
             }
 
-            // Check clock minute rollover
+            // Check clock minute rollover and battery status changes
             let mut st = SYSTEMTIME::default();
             GetLocalTime(&mut st);
             if st.wMinute != self.last_minute {
                 self.last_minute = st.wMinute;
+                self.needs_redraw = true;
+            }
+
+            let (bat_pct, bat_chg) = current_battery_info();
+            let bat_sig = ((bat_pct as u16) << 1) | (bat_chg as u16);
+            if bat_sig != self.last_battery_sig {
+                self.last_battery_sig = bat_sig;
                 self.needs_redraw = true;
             }
 
@@ -587,7 +602,9 @@ impl DockState {
         let base_px = self.config.base_icon_size * s;
         let icon_gap = 10.0 * s;
         let divider_space = 16.0 * s;
+        let battery_w = 58.0 * s;
         let clock_w = 88.0 * s;
+        let status_block_w = divider_space + battery_w + 8.0 * s + clock_w + 10.0 * s;
         let pill_pad_x = 16.0 * s;
         let pill_h = base_px + 20.0 * s;
         let bottom_margin = 2.0 * s;
@@ -601,10 +618,10 @@ impl DockState {
                 total_icons_w += divider_space;
                 total_rest_w += divider_space;
             }
-            // Settings button has Clock + divider right before it
+            // Settings button has divider + Battery + Clock right before it
             if i == item_count.saturating_sub(1) {
-                total_icons_w += divider_space + clock_w + 10.0 * s;
-                total_rest_w += divider_space + clock_w + 10.0 * s;
+                total_icons_w += status_block_w;
+                total_rest_w += status_block_w;
             }
             total_icons_w += base_px * item.current_scale;
             total_rest_w += base_px;
@@ -621,7 +638,7 @@ impl DockState {
                 rest_x += divider_space;
             }
             if i == item_count.saturating_sub(1) {
-                rest_x += divider_space + clock_w + 10.0 * s;
+                rest_x += status_block_w;
             }
             self.items[i].rest_cx = rest_x + base_px * 0.5;
             rest_x += base_px + icon_gap;
@@ -656,7 +673,7 @@ impl DockState {
             0.52,
         );
 
-        // 2. Layout and draw each icon, dividers, indicators, and clock widget
+        // 2. Layout and draw each icon, dividers, indicators, battery widget, and clock widget
         let baseline_y = pill_y1 - 10.0 * s;
         let mut cur_x = pill_x0 + pill_pad_x;
 
@@ -681,7 +698,7 @@ impl DockState {
                 cur_x += divider_space;
             }
 
-            // Before the Settings button, render the right divider + Live Clock widget
+            // Before the Settings button, render the right divider + Live Battery widget + Live Clock widget
             if i == item_count.saturating_sub(1) {
                 let div_x = cur_x + divider_space * 0.5 - icon_gap * 0.5;
                 let div_h = base_px * 0.72;
@@ -701,12 +718,116 @@ impl DockState {
                 );
                 cur_x += divider_space;
 
-                // Clock Pill
                 let clk_h = base_px * 0.86;
-                let clk_x0 = cur_x;
-                let clk_x1 = clk_x0 + clock_w;
                 let clk_y1 = baseline_y;
                 let clk_y0 = clk_y1 - clk_h;
+
+                // Battery Pill
+                let bat_x0 = cur_x;
+                let bat_x1 = bat_x0 + battery_w;
+                self.battery_x0 = bat_x0;
+                self.battery_x1 = bat_x1;
+                self.battery_y0 = clk_y0;
+                self.battery_y1 = clk_y1;
+
+                surface.draw_glass_pill(
+                    bat_x0,
+                    clk_y0,
+                    bat_x1,
+                    clk_y1,
+                    12.0 * s,
+                    (255, 255, 255, 24),
+                    (255, 255, 255, 14),
+                    (255, 255, 255, 42),
+                    (255, 255, 255, 20),
+                    0.0,
+                    0.0,
+                );
+
+                let (bat_pct, is_charging) = current_battery_info();
+                let bat_cx = (bat_x0 + bat_x1) * 0.5;
+
+                // Draw crisp Battery Icon in top half of Battery Pill
+                let ico_w = 24.0 * s;
+                let ico_h = 11.0 * s;
+                let ico_x0 = bat_cx - ico_w * 0.5 - 1.0 * s;
+                let ico_x1 = ico_x0 + ico_w;
+                let ico_y0 = clk_y0 + 6.0 * s;
+                let ico_y1 = ico_y0 + ico_h;
+
+                // Battery outer casing
+                surface.draw_glass_pill(
+                    ico_x0,
+                    ico_y0,
+                    ico_x1,
+                    ico_y1,
+                    3.0 * s,
+                    (15, 18, 26, 210),
+                    (15, 18, 26, 210),
+                    (220, 228, 240, 200),
+                    (180, 190, 205, 180),
+                    0.0,
+                    0.0,
+                );
+                // Positive terminal nub on right of battery
+                surface.draw_glass_pill(
+                    ico_x1 + 0.8 * s,
+                    ico_y0 + 3.0 * s,
+                    ico_x1 + 2.8 * s,
+                    ico_y1 - 3.0 * s,
+                    1.0 * s,
+                    (210, 220, 235, 200),
+                    (180, 190, 205, 180),
+                    (0, 0, 0, 0),
+                    (0, 0, 0, 0),
+                    0.0,
+                    0.0,
+                );
+                // Dynamic colored charge fill inside battery
+                let fill_pad = 2.0 * s;
+                let max_fill_w = (ico_w - fill_pad * 2.0).max(2.0);
+                let fill_w = (max_fill_w * (bat_pct.clamp(6, 100) as f32 / 100.0)).max(2.0 * s);
+                let fill_color = if is_charging || bat_pct >= 50 {
+                    (52, 211, 153, 250) // Emerald green
+                } else if bat_pct >= 20 {
+                    (251, 191, 36, 250) // Warm amber
+                } else {
+                    (248, 113, 113, 255) // Coral red
+                };
+                surface.draw_glass_pill(
+                    ico_x0 + fill_pad,
+                    ico_y0 + fill_pad,
+                    ico_x0 + fill_pad + fill_w,
+                    ico_y1 - fill_pad,
+                    1.5 * s,
+                    fill_color,
+                    fill_color,
+                    (0, 0, 0, 0),
+                    (0, 0, 0, 0),
+                    0.0,
+                    0.0,
+                );
+
+                // Battery Percentage Text in bottom half of Battery Pill
+                let bat_text = if is_charging {
+                    format!("⚡{}%", bat_pct)
+                } else {
+                    format!("{}%", bat_pct)
+                };
+                surface.draw_text_centered(
+                    &bat_text,
+                    bat_cx,
+                    clk_y0 + clk_h * 0.50,
+                    (243, 244, 246),
+                    255,
+                    true,
+                );
+
+                cur_x += battery_w + 8.0 * s;
+
+                // Clock Pill
+                let clk_x0 = cur_x;
+                let clk_x1 = clk_x0 + clock_w;
                 self.clock_x0 = clk_x0;
                 self.clock_x1 = clk_x1;
                 self.clock_y0 = clk_y0;
@@ -886,7 +1007,17 @@ impl DockState {
     }
 
     fn on_left_click(&mut self, local_x: f32, local_y: f32) {
-        // 1. Check Clock click
+        // 1. Check Battery click
+        if local_x >= self.battery_x0
+            && local_x <= self.battery_x1
+            && local_y >= self.battery_y0
+            && local_y <= self.battery_y1
+        {
+            shell_open("ms-settings:batterysaver");
+            return;
+        }
+
+        // 2. Check Clock click
         if local_x >= self.clock_x0
             && local_x <= self.clock_x1
             && local_y >= self.clock_y0
@@ -1396,6 +1527,23 @@ fn current_time_strings() -> (String, String) {
         };
         let date_str = format!("{}, {} {}", day_name, month_name, st.wDay);
         (time_str, date_str)
+    }
+}
+
+fn current_battery_info() -> (u8, bool) {
+    unsafe {
+        let mut sps = SYSTEM_POWER_STATUS::default();
+        if GetSystemPowerStatus(&mut sps) != 0 {
+            let pct = if sps.BatteryLifePercent <= 100 {
+                sps.BatteryLifePercent
+            } else {
+                100
+            };
+            let charging = sps.ACLineStatus == 1 || (sps.BatteryFlag & 8) != 0;
+            (pct, charging)
+        } else {
+            (100, false)
+        }
     }
 }
 

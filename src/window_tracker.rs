@@ -312,7 +312,6 @@ pub fn friendly_app_name(exe_path: &str, fallback_title: &str) -> String {
 pub fn set_taskbar_visibility(visible: bool) {
     unsafe {
         let cmd = if visible { SW_SHOW } else { SW_HIDE };
-        let enable = if visible { 1 } else { 0 };
         let primary_cls = to_wide("Shell_TrayWnd");
         let primary = FindWindowW(primary_cls.as_ptr(), std::ptr::null());
         if primary != 0 {
@@ -325,7 +324,6 @@ pub fn set_taskbar_visibility(visible: bool) {
             };
             SHAppBarMessage(ABM_SETSTATE, &mut abd);
             ShowWindow(primary, cmd);
-            EnableWindow(primary, enable);
         }
 
         let secondary_cls = to_wide("Shell_SecondaryTrayWnd");
@@ -336,33 +334,6 @@ pub fn set_taskbar_visibility(visible: bool) {
                 break;
             }
             ShowWindow(sec, cmd);
-            EnableWindow(sec, enable);
-        }
-    }
-}
-
-/// Continuously ensures `explorer.exe` does not re-show the native Windows 10 taskbar
-/// (e.g., when the mouse touches the bottom edge or after opening the Start Menu) while WinDock is open.
-pub fn enforce_taskbar_hidden() {
-    unsafe {
-        let primary_cls = to_wide("Shell_TrayWnd");
-        let primary = FindWindowW(primary_cls.as_ptr(), std::ptr::null());
-        if primary != 0 && IsWindowVisible(primary) != 0 {
-            ShowWindow(primary, SW_HIDE);
-            EnableWindow(primary, 0);
-        }
-
-        let secondary_cls = to_wide("Shell_SecondaryTrayWnd");
-        let mut sec = 0;
-        loop {
-            sec = FindWindowExW(0, sec, secondary_cls.as_ptr(), std::ptr::null());
-            if sec == 0 {
-                break;
-            }
-            if IsWindowVisible(sec) != 0 {
-                ShowWindow(sec, SW_HIDE);
-                EnableWindow(sec, 0);
-            }
         }
     }
 }

@@ -434,7 +434,6 @@ extern "system" {
     pub fn DefWindowProcW(hWnd: HWND, Msg: UINT, wParam: WPARAM, lParam: LPARAM) -> LRESULT;
     pub fn ShowWindow(hWnd: HWND, nCmdShow: i32) -> BOOL;
     pub fn ShowWindowAsync(hWnd: HWND, nCmdShow: i32) -> BOOL;
-    pub fn EnableWindow(hWnd: HWND, bEnable: BOOL) -> BOOL;
     pub fn DestroyWindow(hWnd: HWND) -> BOOL;
     pub fn GetMessageW(lpMsg: *mut MSG, hWnd: HWND, wMsgFilterMin: UINT, wMsgFilterMax: UINT) -> BOOL;
     pub fn TranslateMessage(lpMsg: *const MSG) -> BOOL;
@@ -668,6 +667,17 @@ extern "system" {
     pub fn RegCloseKey(hKey: HKEY) -> LONG;
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, Default)]
+pub struct SYSTEM_POWER_STATUS {
+    pub ACLineStatus: BYTE,
+    pub BatteryFlag: BYTE,
+    pub BatteryLifePercent: BYTE,
+    pub SystemStatusFlag: BYTE,
+    pub BatteryLifeTime: DWORD,
+    pub BatteryFullLifeTime: DWORD,
+}
+
 #[link(name = "kernel32")]
 extern "system" {
     pub fn GetModuleHandleW(lpModuleName: *const u16) -> HINSTANCE;
@@ -687,6 +697,7 @@ extern "system" {
     pub fn CloseHandle(hObject: HANDLE) -> BOOL;
     pub fn GetCurrentProcessId() -> DWORD;
     pub fn GetLocalTime(lpSystemTime: *mut SYSTEMTIME);
+    pub fn GetSystemPowerStatus(lpSystemPowerStatus: *mut SYSTEM_POWER_STATUS) -> BOOL;
 }
 
 pub fn to_wide(s: &str) -> Vec<u16> {
