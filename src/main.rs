@@ -307,6 +307,9 @@ impl DockState {
     }
 
     fn poll_running_windows(&mut self, force: bool) {
+        if self.config.hide_windows_taskbar {
+            enforce_taskbar_hidden();
+        }
         let open_wins = self.tracker.poll_windows(self.hwnd);
 
         let mut sig = String::with_capacity(open_wins.len() * 24);

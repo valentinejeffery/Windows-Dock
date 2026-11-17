@@ -434,6 +434,7 @@ extern "system" {
     pub fn DefWindowProcW(hWnd: HWND, Msg: UINT, wParam: WPARAM, lParam: LPARAM) -> LRESULT;
     pub fn ShowWindow(hWnd: HWND, nCmdShow: i32) -> BOOL;
     pub fn ShowWindowAsync(hWnd: HWND, nCmdShow: i32) -> BOOL;
+    pub fn EnableWindow(hWnd: HWND, bEnable: BOOL) -> BOOL;
     pub fn DestroyWindow(hWnd: HWND) -> BOOL;
     pub fn GetMessageW(lpMsg: *mut MSG, hWnd: HWND, wMsgFilterMin: UINT, wMsgFilterMax: UINT) -> BOOL;
     pub fn TranslateMessage(lpMsg: *const MSG) -> BOOL;
