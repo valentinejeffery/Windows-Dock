@@ -179,6 +179,7 @@ pub const VK_LWIN: WORD = 0x5B;
 pub const KEYEVENTF_KEYUP: DWORD = 0x0002;
 
 // Process Constants
+pub const PROCESS_TERMINATE: DWORD = 0x0001;
 pub const PROCESS_QUERY_LIMITED_INFORMATION: DWORD = 0x1000;
 pub const ERROR_ALREADY_EXISTS: DWORD = 183;
 
@@ -534,6 +535,7 @@ extern "system" {
         pvParam: *mut c_void,
         fWinIni: UINT,
     ) -> BOOL;
+    pub fn EnableWindow(hWnd: HWND, bEnable: BOOL) -> BOOL;
 }
 
 #[link(name = "gdi32")]
@@ -695,6 +697,8 @@ extern "system" {
         lpdwSize: *mut DWORD,
     ) -> BOOL;
     pub fn CloseHandle(hObject: HANDLE) -> BOOL;
+    pub fn TerminateProcess(hProcess: HANDLE, uExitCode: UINT) -> BOOL;
+    pub fn Sleep(dwMilliseconds: DWORD);
     pub fn GetCurrentProcessId() -> DWORD;
     pub fn GetLocalTime(lpSystemTime: *mut SYSTEMTIME);
     pub fn GetSystemPowerStatus(lpSystemPowerStatus: *mut SYSTEM_POWER_STATUS) -> BOOL;

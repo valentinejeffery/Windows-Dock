@@ -86,9 +86,6 @@ struct DockState {
     last_minute: u16,
     last_battery_sig: u16,
     needs_redraw: bool,
-    // AppBar state
-    appbar_registered: bool,
-    appbar_msg_id: UINT,
 }
 
 static mut G_STATE: *mut DockState = null_mut();
@@ -103,7 +100,6 @@ impl DockState {
         let config = DockConfig::load();
         let icons = IconCache::new();
         let tracker = WindowTracker::new();
-        let appbar_msg_id = unsafe { RegisterWindowMessageW(to_wide("WinDock_AppBarMsg_v2").as_ptr()) };
 
         Self {
             hwnd,
@@ -138,8 +134,6 @@ impl DockState {
             last_minute: 99,
             last_battery_sig: 0xFFFF,
             needs_redraw: true,
-            appbar_registered: false,
-            appbar_msg_id,
         }
     }
 
@@ -184,17 +178,13 @@ impl DockState {
         let dock_total_h = ((self.config.base_icon_size + 22.0) * self.dpi_scale).round() as i32;
 
         if self.config.reserve_appbar_space && !self.config.auto_hide {
-            self.register_or_update_appbar(dock_total_h);
-            // Explicitly set desktop work area flush with the exact top edge of the dock (0px gap)
+            // Set desktop work area flush with the exact top edge of the dock (0px gap, no AppBar feedback loop)
             set_desktop_work_area(screen_h - dock_total_h);
+        } else if self.config.hide_windows_taskbar {
+            // Expand desktop work area to 100% full screen
+            set_desktop_work_area(screen_h);
         } else {
-            self.unregister_appbar();
-            if self.config.hide_windows_taskbar {
-                // Expand desktop work area to 100% full screen
-                set_desktop_work_area(screen_h);
-            } else {
-                set_desktop_work_area(screen_h - 40);
-            }
+            set_desktop_work_area(screen_h - 40);
         }
 
         if !self.config.auto_hide {
@@ -202,53 +192,6 @@ impl DockState {
             self.target_slide_y = 0.0;
         }
         self.needs_redraw = true;
-    }
-
-    fn register_or_update_appbar(&mut self, reserved_height_px: i32) {
-        unsafe {
-            let mut abd = APPBARDATA {
-                cbSize: size_of::<APPBARDATA>() as u32,
-                hWnd: self.hwnd,
-                uCallbackMessage: self.appbar_msg_id,
-                uEdge: ABE_BOTTOM,
-                rc: RECT::default(),
-                lParam: 0,
-            };
-
-            if !self.appbar_registered {
-                SHAppBarMessage(ABM_NEW, &mut abd);
-                self.appbar_registered = true;
-            }
-
-            let screen_w = GetSystemMetrics(SM_CXSCREEN);
-            let screen_h = GetSystemMetrics(SM_CYSCREEN);
-            abd.uEdge = ABE_BOTTOM;
-            abd.rc.left = 0;
-            abd.rc.right = screen_w;
-            abd.rc.bottom = screen_h;
-            abd.rc.top = screen_h - reserved_height_px;
-
-            SHAppBarMessage(ABM_QUERYPOS, &mut abd);
-            // Force exact bottom edge so Windows never stacks our AppBar on top of Shell_TrayWnd's 40px rect!
-            abd.rc.bottom = screen_h;
-            abd.rc.top = screen_h - reserved_height_px;
-            SHAppBarMessage(ABM_SETPOS, &mut abd);
-        }
-    }
-
-    fn unregister_appbar(&mut self) {
-        if !self.appbar_registered {
-            return;
-        }
-        unsafe {
-            let mut abd = APPBARDATA {
-                cbSize: size_of::<APPBARDATA>() as u32,
-                hWnd: self.hwnd,
-                ..Default::default()
-            };
-            SHAppBarMessage(ABM_REMOVE, &mut abd);
-            self.appbar_registered = false;
-        }
     }
 
     fn rebuild_items(&mut self) {
@@ -1564,13 +1507,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam
     }
     let state = &mut *state_ptr;
 
-    if state.appbar_registered && state.appbar_msg_id != 0 && msg == state.appbar_msg_id {
-        if wparam == ABN_POSCHANGED {
-            state.apply_system_integration();
-        }
-        return 0;
-    }
-
     match msg {
         WM_MOUSEACTIVATE => {
             // Prevent the dock from stealing focus when clicked so the Windows 10 Start Menu
@@ -1617,7 +1553,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam
         WM_DESTROY => {
             KillTimer(hwnd, TIMER_ANIM);
             KillTimer(hwnd, TIMER_POLL);
-            state.unregister_appbar();
             restore_taskbar();
             PostQuitMessage(0);
             0
@@ -1635,14 +1570,37 @@ fn main() {
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-        let mutex_name = to_wide("WinDock_Rust_SingleInstance_Mutex_v2");
+        let class_name = to_wide("WinDock_NativeRustWindowClass");
+
+        // Automatically replace/terminate any older or hung WinDock instance so the user never gets stuck
+        let my_pid = GetCurrentProcessId();
+        let mut existing = FindWindowW(class_name.as_ptr(), null());
+        while existing != 0 {
+            let mut pid: DWORD = 0;
+            GetWindowThreadProcessId(existing, &mut pid);
+            if pid != 0 && pid != my_pid {
+                let hproc = OpenProcess(PROCESS_TERMINATE, 0, pid);
+                if hproc != 0 {
+                    TerminateProcess(hproc, 0);
+                    CloseHandle(hproc);
+                    Sleep(60);
+                }
+            }
+            existing = FindWindowExW(0, existing, class_name.as_ptr(), null());
+        }
+
+        let mutex_name = to_wide("WinDock_Rust_SingleInstance_Mutex_v3");
         let mutex = CreateMutexW(null(), 1, mutex_name.as_ptr());
         if mutex != 0 && GetLastError() == ERROR_ALREADY_EXISTS {
             return;
         }
 
+        // If "Start with Windows" was enabled previously, update the registry path to this executable
+        if is_start_with_windows_enabled() {
+            set_start_with_windows(true);
+        }
+
         let hinstance = GetModuleHandleW(null());
-        let class_name = to_wide("WinDock_NativeRustWindowClass");
 
         let wc = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,

@@ -315,15 +315,20 @@ pub fn set_taskbar_visibility(visible: bool) {
         let primary_cls = to_wide("Shell_TrayWnd");
         let primary = FindWindowW(primary_cls.as_ptr(), std::ptr::null());
         if primary != 0 {
-            // Release or restore the native Windows 10 taskbar's 40px work-area reservation
+            // Always heal any disabled state from older builds
+            EnableWindow(primary, 1);
+            // Keep Shell_TrayWnd in normal ABS_ALWAYSONTOP state so Explorer never gets stuck in auto-hide
             let mut abd = APPBARDATA {
                 cbSize: size_of::<APPBARDATA>() as u32,
                 hWnd: primary,
-                lParam: if visible { ABS_ALWAYSONTOP } else { ABS_AUTOHIDE },
+                lParam: ABS_ALWAYSONTOP,
                 ..Default::default()
             };
             SHAppBarMessage(ABM_SETSTATE, &mut abd);
-            ShowWindow(primary, cmd);
+            let currently_visible = IsWindowVisible(primary) != 0;
+            if currently_visible != visible {
+                ShowWindow(primary, cmd);
+            }
         }
 
         let secondary_cls = to_wide("Shell_SecondaryTrayWnd");
@@ -333,7 +338,11 @@ pub fn set_taskbar_visibility(visible: bool) {
             if sec == 0 {
                 break;
             }
-            ShowWindow(sec, cmd);
+            EnableWindow(sec, 1);
+            let currently_visible = IsWindowVisible(sec) != 0;
+            if currently_visible != visible {
+                ShowWindow(sec, cmd);
+            }
         }
     }
 }
@@ -342,17 +351,38 @@ pub fn set_desktop_work_area(bottom_y: i32) {
     unsafe {
         let screen_w = GetSystemMetrics(SM_CXSCREEN);
         let screen_h = GetSystemMetrics(SM_CYSCREEN);
+        let target_bottom = bottom_y.clamp(screen_h / 2, screen_h);
+
+        let mut cur = RECT::default();
+        if SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            &mut cur as *mut RECT as *mut c_void,
+            0,
+        ) != 0
+        {
+            if cur.left == 0
+                && cur.top == 0
+                && cur.right == screen_w
+                && (cur.bottom - target_bottom).abs() <= 1
+            {
+                return;
+            }
+        }
+
         let mut rc = RECT {
             left: 0,
             top: 0,
             right: screen_w,
-            bottom: bottom_y.clamp(screen_h / 2, screen_h),
+            bottom: target_bottom,
         };
+        // Use fWinIni = 0 (no SPIF_SENDCHANGE) so Windows updates the kernel work-area rectangle
+        // cleanly without broadcasting WM_SETTINGCHANGE to Explorer.exe or forcing open windows to jump/flicker.
         SystemParametersInfoW(
             SPI_SETWORKAREA,
             0,
             &mut rc as *mut RECT as *mut c_void,
-            SPIF_SENDCHANGE,
+            0,
         );
     }
 }
