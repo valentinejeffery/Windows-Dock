@@ -139,8 +139,8 @@ impl DockState {
 
     fn update_window_geometry(&mut self) {
         unsafe {
-            let screen_w = GetSystemMetrics(SM_CXSCREEN);
-            let screen_h = GetSystemMetrics(SM_CYSCREEN);
+            let screen_w = GetSystemMetrics(SM_CXSCREEN).max(320);
+            let screen_h = GetSystemMetrics(SM_CYSCREEN).max(240);
 
             let max_scale = if self.config.enable_magnification {
                 self.config.magnification_scale
@@ -168,6 +168,10 @@ impl DockState {
 
             self.surface = Some(RenderSurface::new(self.win_w, self.win_h, self.dpi_scale));
             self.needs_redraw = true;
+            if !self.items.is_empty() {
+                self.render_and_present();
+                self.needs_redraw = false;
+            }
         }
     }
 
@@ -278,6 +282,19 @@ impl DockState {
         }
         self.last_window_sig = sig;
         self.needs_redraw = true;
+
+        // Re-assert HWND_TOPMOST so system overlays (like Windows Magnifier) never push WinDock behind other windows
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
 
         // Clear window lists on existing items
         for item in &mut self.items {
@@ -886,7 +903,8 @@ impl DockState {
                 let badge_w = tw as f32 + pad_x * 2.0;
                 let badge_h = th as f32 + pad_y * 2.0;
                 let item_cx = (item.rect_x0 + item.rect_x1) * 0.5;
-                let bx0 = (item_cx - badge_w * 0.5).clamp(8.0, (self.win_w as f32) - badge_w - 8.0);
+                let max_bx = ((self.win_w as f32) - badge_w - 8.0).max(8.0);
+                let bx0 = (item_cx - badge_w * 0.5).clamp(8.0, max_bx);
                 let bx1 = bx0 + badge_w;
                 let by1 = (item.rect_y0 - 10.0 * s).max(badge_h + 4.0);
                 let by0 = by1 - badge_h;
@@ -1561,14 +1579,61 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam
     }
 }
 
+unsafe extern "system" fn unhandled_exception_filter(_info: *const std::ffi::c_void) -> LONG {
+    restore_taskbar();
+    1 // EXCEPTION_EXECUTE_HANDLER
+}
+
+fn run_watchdog(target_pid: u32) {
+    unsafe {
+        let hproc = OpenProcess(SYNCHRONIZE, 0, target_pid);
+        if hproc != 0 {
+            WaitForSingleObject(hproc, INFINITE);
+            CloseHandle(hproc);
+        }
+        Sleep(200);
+        let class_name = to_wide("WinDock_NativeRustWindowClass");
+        if FindWindowW(class_name.as_ptr(), null()) == 0 {
+            restore_taskbar();
+        }
+    }
+}
+
+fn spawn_taskbar_watchdog(my_pid: u32) {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe)
+            .arg("--watchdog")
+            .arg(my_pid.to_string())
+            .spawn();
+    }
+}
+
 fn main() {
-    // Always restore the native Windows 10 taskbar on panic
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() >= 2 {
+        if args[1] == "--restore-taskbar" {
+            restore_taskbar();
+            return;
+        }
+        if args[1] == "--watchdog" {
+            if let Some(pid_str) = args.get(2) {
+                if let Ok(target_pid) = pid_str.parse::<u32>() {
+                    run_watchdog(target_pid);
+                }
+            }
+            return;
+        }
+    }
+
+    // Always restore the native Windows 10 taskbar on Rust panic or Win32 SEH crash
     std::panic::set_hook(Box::new(|_| {
         restore_taskbar();
     }));
 
     unsafe {
+        SetUnhandledExceptionFilter(Some(unhandled_exception_filter));
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        CoInitializeEx(null_mut(), COINIT_APARTMENTTHREADED);
 
         let class_name = to_wide("WinDock_NativeRustWindowClass");
 
@@ -1595,6 +1660,10 @@ fn main() {
             return;
         }
 
+        // Spawn lightweight 0%-CPU watchdog that restores the native Windows 10 taskbar
+        // automatically if WinDock ever crashes or is force-killed
+        spawn_taskbar_watchdog(my_pid);
+
         // If "Start with Windows" was enabled previously, update the registry path to this executable
         if is_start_with_windows_enabled() {
             set_start_with_windows(true);
@@ -1618,8 +1687,8 @@ fn main() {
         };
         RegisterClassExW(&wc);
 
-        let screen_w = GetSystemMetrics(SM_CXSCREEN);
-        let screen_h = GetSystemMetrics(SM_CYSCREEN);
+        let screen_w = GetSystemMetrics(SM_CXSCREEN).max(320);
+        let screen_h = GetSystemMetrics(SM_CYSCREEN).max(240);
         let init_h = 170;
 
         let hwnd = CreateWindowExW(
@@ -1637,6 +1706,7 @@ fn main() {
             null_mut(),
         );
         if hwnd == 0 {
+            restore_taskbar();
             return;
         }
 

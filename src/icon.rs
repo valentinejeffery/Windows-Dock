@@ -97,33 +97,34 @@ impl IconCache {
 }
 
 fn extract_icon_from_path(path: &str) -> Option<IconBitmap> {
+    if path.is_empty() {
+        return None;
+    }
     unsafe {
         let wide = to_wide(path);
 
-        // Method 1: System Image List SHIL_EXTRALARGE (48x48 crisp shell icon — works for .lnk, .exe, folders)
-        let mut sfi = SHFILEINFOW::default();
-        let res = SHGetFileInfoW(
+        // Method 1: PrivateExtractIconsW (64x64 crisp high-DPI icon directly from .exe / .dll / .ico without COM/ImageList)
+        let mut hicon64: HICON = 0;
+        let mut icon_id: UINT = 0;
+        let extracted = PrivateExtractIconsW(
             wide.as_ptr(),
             0,
-            &mut sfi,
-            size_of::<SHFILEINFOW>() as u32,
-            SHGFI_SYSICONINDEX,
+            ICON_BITMAP_SIZE as i32,
+            ICON_BITMAP_SIZE as i32,
+            &mut hicon64,
+            &mut icon_id,
+            1,
+            0,
         );
-        if res != 0 {
-            let mut himl: *mut c_void = null_mut();
-            if SHGetImageList(SHIL_EXTRALARGE, &IID_IIMAGELIST, &mut himl) == 0 && !himl.is_null() {
-                let hicon = ImageList_GetIcon(himl as isize, sfi.iIcon, ILD_TRANSPARENT);
-                if hicon != 0 {
-                    let bmp = hicon_to_bitmap(hicon);
-                    DestroyIcon(hicon);
-                    if bmp.is_some() {
-                        return bmp;
-                    }
-                }
+        if extracted > 0 && hicon64 != 0 && hicon64 != -1 {
+            let bmp = hicon_to_bitmap(hicon64);
+            DestroyIcon(hicon64);
+            if bmp.is_some() {
+                return bmp;
             }
         }
 
-        // Method 2: SHGetFileInfoW with SHGFI_ICON | SHGFI_LARGEICON
+        // Method 2: SHGetFileInfoW with SHGFI_ICON | SHGFI_LARGEICON (handles .lnk shortcuts and shell items)
         let mut sfi2 = SHFILEINFOW::default();
         let res2 = SHGetFileInfoW(
             wide.as_ptr(),
@@ -140,7 +141,7 @@ fn extract_icon_from_path(path: &str) -> Option<IconBitmap> {
             }
         }
 
-        // Method 3: ExtractIconExW
+        // Method 3: ExtractIconExW fallback
         let mut large_icon: HICON = 0;
         let mut small_icon: HICON = 0;
         let count = ExtractIconExW(wide.as_ptr(), 0, &mut large_icon, &mut small_icon, 1);
@@ -168,7 +169,7 @@ fn extract_icon_from_hwnd(hwnd: HWND) -> Option<IconBitmap> {
     unsafe {
         let mut hicon: usize = 0;
 
-        SendMessageTimeoutW(
+        if SendMessageTimeoutW(
             hwnd,
             WM_GETICON,
             ICON_BIG,
@@ -176,12 +177,15 @@ fn extract_icon_from_hwnd(hwnd: HWND) -> Option<IconBitmap> {
             SMTO_ABORTIFHUNG,
             60,
             &mut hicon,
-        );
+        ) == 0
+        {
+            hicon = 0;
+        }
         if hicon == 0 {
             hicon = GetClassLongPtrW(hwnd, GCLP_HICON);
         }
         if hicon == 0 {
-            SendMessageTimeoutW(
+            if SendMessageTimeoutW(
                 hwnd,
                 WM_GETICON,
                 ICON_SMALL2,
@@ -189,7 +193,10 @@ fn extract_icon_from_hwnd(hwnd: HWND) -> Option<IconBitmap> {
                 SMTO_ABORTIFHUNG,
                 60,
                 &mut hicon,
-            );
+            ) == 0
+            {
+                hicon = 0;
+            }
         }
         if hicon == 0 {
             hicon = GetClassLongPtrW(hwnd, GCLP_HICONSM);

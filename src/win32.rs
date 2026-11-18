@@ -536,6 +536,16 @@ extern "system" {
         fWinIni: UINT,
     ) -> BOOL;
     pub fn EnableWindow(hWnd: HWND, bEnable: BOOL) -> BOOL;
+    pub fn PrivateExtractIconsW(
+        szFileName: *const u16,
+        nIconIndex: i32,
+        cxIcon: i32,
+        cyIcon: i32,
+        phicon: *mut HICON,
+        piconid: *mut UINT,
+        nIcons: UINT,
+        flags: UINT,
+    ) -> UINT;
 }
 
 #[link(name = "gdi32")]
@@ -603,7 +613,6 @@ extern "system" {
         cbFileInfo: UINT,
         uFlags: UINT,
     ) -> usize;
-    pub fn SHGetImageList(iImageList: i32, riid: *const GUID, ppvObj: *mut *mut c_void) -> HRESULT;
     pub fn ExtractIconExW(
         lpszFile: *const u16,
         nIconIndex: i32,
@@ -624,9 +633,11 @@ extern "system" {
     pub fn DragFinish(hDrop: HDROP);
 }
 
-#[link(name = "comctl32")]
+pub const COINIT_APARTMENTTHREADED: DWORD = 0x2;
+
+#[link(name = "ole32")]
 extern "system" {
-    pub fn ImageList_GetIcon(himl: isize, i: i32, flags: UINT) -> HICON;
+    pub fn CoInitializeEx(pvReserved: *mut c_void, dwCoInit: DWORD) -> HRESULT;
 }
 
 #[link(name = "comdlg32")]
@@ -680,6 +691,11 @@ pub struct SYSTEM_POWER_STATUS {
     pub BatteryFullLifeTime: DWORD,
 }
 
+pub const SYNCHRONIZE: DWORD = 0x0010_0000;
+pub const INFINITE: DWORD = 0xFFFF_FFFF;
+
+pub type LPTOP_LEVEL_EXCEPTION_FILTER = Option<unsafe extern "system" fn(*const c_void) -> LONG>;
+
 #[link(name = "kernel32")]
 extern "system" {
     pub fn GetModuleHandleW(lpModuleName: *const u16) -> HINSTANCE;
@@ -698,6 +714,10 @@ extern "system" {
     ) -> BOOL;
     pub fn CloseHandle(hObject: HANDLE) -> BOOL;
     pub fn TerminateProcess(hProcess: HANDLE, uExitCode: UINT) -> BOOL;
+    pub fn WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD) -> DWORD;
+    pub fn SetUnhandledExceptionFilter(
+        lpTopLevelExceptionFilter: LPTOP_LEVEL_EXCEPTION_FILTER,
+    ) -> LPTOP_LEVEL_EXCEPTION_FILTER;
     pub fn Sleep(dwMilliseconds: DWORD);
     pub fn GetCurrentProcessId() -> DWORD;
     pub fn GetLocalTime(lpSystemTime: *mut SYSTEMTIME);

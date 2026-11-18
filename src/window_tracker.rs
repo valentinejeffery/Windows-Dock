@@ -72,6 +72,8 @@ unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL 
         || title.eq_ignore_ascii_case("Program Manager")
         || title.eq_ignore_ascii_case("Windows Input Experience")
         || title.eq_ignore_ascii_case("Microsoft Text Input Application")
+        || title.eq_ignore_ascii_case("Screen Magnifier Window")
+        || title.eq_ignore_ascii_case("Magnifier Touch Window")
     {
         return 1;
     }
@@ -96,7 +98,9 @@ unsafe fn is_taskbar_window(hwnd: HWND) -> bool {
     let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
     let is_app = (ex_style & WS_EX_APPWINDOW) != 0;
     let is_tool = (ex_style & WS_EX_TOOLWINDOW) != 0;
-    if is_tool && !is_app {
+    let is_noactivate = (ex_style & WS_EX_NOACTIVATE) != 0;
+    let is_transparent = (ex_style & WS_EX_TRANSPARENT) != 0;
+    if (is_tool || is_noactivate || is_transparent) && !is_app {
         return false;
     }
 
@@ -292,6 +296,7 @@ pub fn friendly_app_name(exe_path: &str, fallback_title: &str) -> String {
             "powershell" => return "Windows PowerShell".to_string(),
             "cmd" => return "Command Prompt".to_string(),
             "notepad" => return "Notepad".to_string(),
+            "magnify" => return "Magnifier".to_string(),
             _ => {
                 if !stem.is_empty() {
                     let mut chars = stem.chars();
@@ -351,7 +356,12 @@ pub fn set_desktop_work_area(bottom_y: i32) {
     unsafe {
         let screen_w = GetSystemMetrics(SM_CXSCREEN);
         let screen_h = GetSystemMetrics(SM_CYSCREEN);
-        let target_bottom = bottom_y.clamp(screen_h / 2, screen_h);
+        if screen_w <= 0 || screen_h <= 100 {
+            return;
+        }
+        let min_b = (screen_h / 2).max(100);
+        let max_b = screen_h.max(min_b);
+        let target_bottom = bottom_y.clamp(min_b, max_b);
 
         let mut cur = RECT::default();
         if SystemParametersInfoW(
